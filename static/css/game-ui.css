@@ -40,3 +40,7 @@
 .mm-online-board--flipped .gameon-board table{transform:rotate(180deg)}
 /* keep piece glyphs upright; pawns keep their facing arrow (it is board-relative) */
 .mm-online-board--flipped .gameon-board .chess-piece:not(.chess-piece--pawn){rotate:180deg}
+/* bigger, centred piece glyphs that fill the square */
+.gameon-board .chess-piece{font-size:52px;line-height:60px;width:60px;height:60px;display:block;margin:0 auto}
+.gameon-board td{padding:0;text-align:center;vertical-align:middle}
+.chess-piece--selected{filter:drop-shadow(0 0 6px gold)}

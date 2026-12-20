@@ -319,7 +319,8 @@ var mmochess = new (function () {
                     var path = gameState.board.getPathFromTo(start, self, true);
                     if (path) {
                         //shorter=faster
-                        var animationTime = 200;
+                        // keep long slides snappy: ~280ms total, at most 120ms per square
+                        var animationTime = Math.min(120, 280 / Math.max(1, path.length - 1));
                         gameState.animating = true;
                         gameState.board.animateTileAlongPath(start, path, animationTime, function () {
                             gameState.animating = false;
@@ -1032,7 +1033,7 @@ var mmochess = new (function () {
                     //move there
                     maxScoreMove[1].click();
                     //gameState.unselectAll();
-                }, 600);
+                }, 320);
             };
 
 
