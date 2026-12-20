@@ -76,3 +76,37 @@ test("deep links render the game server-side", async ({ request }) => {
     expect((await request.get(p)).status(), p).toBe(200);
   }
 });
+
+// Build a tiny position on the 1v1 board and ask the AI (black, player 2) for its move.
+async function aiMoveIn(page, pieces) {
+  return page.evaluate((pieces) => {
+    const g = APP.game, b = g.board;
+    for (let y = 0; y < b.height; y++) for (let x = 0; x < b.width; x++) b.setTile(y, x, new g.EmptyTile());
+    for (const [type, player, y, x, dir] of pieces) b.setTile(y, x, new g.MainTile(type, player, false, dir || "up"));
+    g.players_turn = 2;
+    const [from, to] = g.aiHandler.findMaxScoreMove();
+    return { from: [from.yPos, from.xPos, from.type], to: [to.yPos, to.xPos, to.type || null] };
+  }, pieces);
+}
+
+test("AI does not trade its queen for a defended pawn", async ({ page }) => {
+  await page.goto("/classic1v1/ai");
+  await expect(hud(page)).toHaveText(/Your move/);
+  const mv = await aiMoveIn(page, [
+    ["king", 1, 13, 1], ["king", 2, 0, 14, "down"],
+    ["queen", 2, 5, 5, "down"],
+    ["pawn", 1, 7, 7], ["pawn", 1, 8, 8],   // (8,8) defends (7,7) diagonally
+  ]);
+  expect(mv.to).not.toEqual([7, 7, "pawn"]);
+});
+
+test("AI takes a free piece", async ({ page }) => {
+  await page.goto("/classic1v1/ai");
+  await expect(hud(page)).toHaveText(/Your move/);
+  const mv = await aiMoveIn(page, [
+    ["king", 1, 13, 1], ["king", 2, 0, 14, "down"],
+    ["castle", 2, 5, 5, "down"],
+    ["queen", 1, 5, 10],
+  ]);
+  expect(mv.to).toEqual([5, 10, "queen"]);
+});

@@ -850,6 +850,7 @@ var mmochess = new (function () {
                 //todo reduce attack surface factor based on multiples
                 var ATTACK_SURFACE_FACTOR = 0.01;
                 var DANGER_FACTOR = ATTACK_SURFACE_FACTOR * (level.num_players - 1);
+                var HANGING_FACTOR = 0.9;
                 var playersPower = {
                     1: 0,
                     2: 0,
@@ -896,6 +897,10 @@ var mmochess = new (function () {
                 var tilesToOwnTilesTheyCanTake = {};
                 var tilesToOwnTilesWhichCanTakeThem = {};
 
+                // per target square: cheapest enemy attacker of the side to move, and whether it is defended
+                var me = gameState.players_turn;
+                var cheapestAttacker = {}, defended = {};
+
                 for (var tileNum = 0; tileNum < gameState.board.tiles.length; tileNum++) {
                     var currentTile = gameState.board.tiles[tileNum];
                     if (currentTile.playerNum) {
@@ -907,6 +912,15 @@ var mmochess = new (function () {
                         playersMobility[currentTile.playerNum] += allowedMoves.length * MOBILITY_FACTOR;
                         for (var i = 0; i < allowedMoves.length; i++) {
                             var move = allowedMoves[i];
+                            if (move.playerNum == me) {
+                                var key = move.yPos * level.width + move.xPos;
+                                if (currentTile.playerNum == me) {
+                                    defended[key] = true;
+                                } else {
+                                    var av = fixtures.piecesPower[currentTile.type];
+                                    if (!(key in cheapestAttacker) || av < cheapestAttacker[key]) cheapestAttacker[key] = av;
+                                }
+                            }
                             if (move.playerNum) {
                                 if (move.playerNum == currentTile.playerNum) {
                                     playersProtection[currentTile.playerNum] += 1 / fixtures.piecesPower[move.type] * PROTECTION_FACTOR;
@@ -964,6 +978,18 @@ var mmochess = new (function () {
                 changeScore(playersAttackingSurface);
                 changeScore(playersProtection);
                 changeScore(playersDirectDanger);
+
+                // Static exchange estimate: an opponent will grab our worst-hanging piece next.
+                // Undefended -> lose it; defended -> lose the difference if the attacker is cheaper.
+                var worstLoss = 0;
+                for (var sq in cheapestAttacker) {
+                    var t = gameState.board.tiles[sq];
+                    if (!t || t.playerNum != me) continue;
+                    var value = fixtures.piecesPower[t.type];
+                    var loss = defended[sq] ? Math.max(0, value - cheapestAttacker[sq]) : value;
+                    if (loss > worstLoss) worstLoss = loss;
+                }
+                boardsScore -= worstLoss * HANGING_FACTOR;
 
                 return boardsScore;
             };
