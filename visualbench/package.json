@@ -1,0 +1,3 @@
+{ "name": "mmochess-visualbench", "private": true, "type": "module",
+  "scripts": { "bench": "node run.mjs", "e2e": "playwright test" },
+  "devDependencies": { "playwright": "^1.66.1", "@playwright/test": "^1.66.1" } }
