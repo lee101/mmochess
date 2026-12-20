@@ -23,3 +23,20 @@
 .blockOverlay{background-color:transparent!important;opacity:0!important}
 /* landing buttons: keep long labels inside */
 .ws-main-btn{white-space:normal}
+/* Online room */
+.mm-online{max-width:960px;margin:0 auto;padding:10px 12px;background:#fff8e1;border-bottom:1px solid #e6d9a8;
+  font:16px/1.35 Helvetica,Arial,sans-serif;color:#3a2f00;text-align:center}
+.mm-online__status{font-weight:700}
+.mm-online__status a{color:#1f5a8f;text-decoration:underline}
+.mm-online__invite{display:none;margin-top:8px}
+.mm-online--waiting .mm-online__invite{display:block}
+.mm-online__label{display:block;font-weight:400;margin-bottom:4px}
+.mm-online__row{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+.mm-online__link{flex:1 1 220px;max-width:360px;min-height:44px;padding:0 10px;border:1px solid #c9b46a;border-radius:8px;font-size:15px;background:#fff;color:#222}
+.mm-online__btn{min-height:44px;min-width:88px;padding:0 14px;border:0;border-radius:8px;background:#3b3d8f;color:#fff;font-weight:700}
+.mm-online__btn:hover,.mm-online__btn:focus{background:#2b2d75}
+.mm-online-create{text-align:center;padding:40px 16px}
+/* black sees the board from their side */
+.mm-online-board--flipped .gameon-board table{transform:rotate(180deg)}
+/* keep piece glyphs upright; pawns keep their facing arrow (it is board-relative) */
+.mm-online-board--flipped .gameon-board .chess-piece:not(.chess-piece--pawn){rotate:180deg}

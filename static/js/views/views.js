@@ -85,6 +85,105 @@
     });
 
 
+    // /online: create a private room, then jump to /online/<code>
+    APP.Views['/online'] = Backbone.View.extend({
+        render: function () {
+            var self = this;
+            self.$el.html('<div class="mm-online-create"><h2>Creating your game room\u2026</h2></div>');
+            $.ajax({url: '/api/rooms?mode=classic1v1', type: 'POST', dataType: 'json'}).done(function (r) {
+                APP.router.navigate('online/' + r.code, {trigger: true, replace: true});
+            }).fail(function () {
+                self.$el.html('<div class="mm-online-create"><h2>Could not create a room</h2>' +
+                    '<p>Check your connection and <a href="/online">try again</a>.</p></div>');
+            });
+            return self;
+        }
+    });
+
+    APP.Views['/online/room'] = Backbone.View.extend({
+        initialize: function (options) {
+            this.code = String(options.args[0] || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        },
+
+        render: function () {
+            var self = this;
+            self.$el.html(evutils.render('online.jinja2', {code: self.code, link: location.origin + '/online/' + self.code}));
+            self.$panel = self.$el.find('.mm-online');
+            self.$board = self.$el.find('.mm-online-board');
+            self.session = new OnlineSession(self.code, {
+                state: function (msg, session) { self.newGame(msg.moves, session); },
+                move: function (msg) { self.remoteMove(msg); },
+                status: function () { self.updatePanel(); },
+                rematchRequested: function (seat, session) {
+                    if (seat !== session.seat) self.$panel.find('.mm-online__status').text('Opponent wants a rematch!');
+                }
+            });
+            self.$el.on('click', '.mm-online__copy', function () { self.copyLink(); });
+            self.$el.on('click', '.mm-online__share', function () {
+                navigator.share({title: 'Big Multiplayer Chess', text: 'Play chess with me:', url: self.link()}).catch(function () {});
+            });
+            if (!navigator.share) self.$el.find('.mm-online__share').hide();
+            return self;
+        },
+
+        link: function () { return location.origin + '/online/' + this.code; },
+
+        copyLink: function () {
+            var self = this, u = self.link();
+            var p = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(u) : Promise.reject();
+            p.then(function () {
+                self.$el.find('.mm-online__copy').text('Copied!');
+                setTimeout(function () { self.$el.find('.mm-online__copy').text('Copy link'); }, 2000);
+            }, function () { window.prompt('Copy this link', u); });
+        },
+
+        newGame: function (moves, session) {
+            var self = this;
+            if (APP.game) APP.game.destruct();
+            evutils.hideModal();
+            var level = {height: 14, width: 16, num_players: 2, num_human_players: 2, mode: 'classic1v1', online: session};
+            APP.game = self.game = new mmochess.Game(level);
+            self.game.render(self.$board);
+            self.$board.toggleClass('mm-online-board--flipped', session.seat === 2);
+            for (var i = 0; i < moves.length; i++) {
+                if (!self.game.applyRemoteMove(moves[i].from, moves[i].to, true)) break;
+            }
+            self.game.updateHud();
+            self.updatePanel();
+        },
+
+        remoteMove: function (msg) {
+            var self = this;
+            if (!self.game) return;
+            if (self.game.animating) {
+                return setTimeout(function () { self.remoteMove(msg); }, 60);
+            }
+            if (!self.game.applyRemoteMove(msg.from, msg.to, false)) {
+                self.session.send({t: 'hello'});   // desync: ask the server for the full log
+            }
+        },
+
+        updatePanel: function () {
+            var s = this.session;
+            if (!s || !this.$panel) return;
+            var waiting = s.seat && !s.opponentOnline();
+            var st;
+            if (s.state === 'not_found') st = 'This game room has expired. <a href="/online">Start a new one</a>.';
+            else if (s.state === 'replaced') st = 'This game is open in another tab.';
+            else if (s.state === 'reconnecting' || s.state === 'connecting') st = 'Connecting\u2026';
+            else if (!s.seat) st = 'This room is full \u2014 you are watching.';
+            else if (waiting && s.applied === 0) st = 'Waiting for your friend to open the link\u2026';
+            else if (waiting) st = 'Opponent disconnected \u2014 waiting for them to come back\u2026';
+            else st = 'Opponent connected' + (s.latency != null ? ' \u00b7 ' + s.latency + ' ms' : '');
+            this.$panel.toggleClass('mm-online--waiting', !!(waiting && s.applied === 0 && s.state === 'open'));
+            this.$panel.find('.mm-online__status').html(st);
+        },
+
+        onClose: function () {
+            if (this.session) this.session.close();
+        }
+    });
+
     APP.Views['/done-level'] = Backbone.View.extend({
         initialize: function (options) {
             this.level = options.args[0];

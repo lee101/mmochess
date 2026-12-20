@@ -49,7 +49,12 @@ var mmochess = new (function () {
             var turn = gameState.players_turn;
             var name = capitalize(self.playerNumToColorName[turn]);
             var text;
-            if (!gameState.isHuman(turn)) {
+            if (level.online) {
+                var seat = level.online.seat;
+                if (!seat) text = name + ' to move (watching)';
+                else if (seat === turn) text = 'Your move \u2014 you are ' + name;
+                else text = 'Waiting for ' + name + '\u2026';
+            } else if (!gameState.isHuman(turn)) {
                 text = name + ' (computer) is thinking\u2026';
             } else if (level.num_human_players === 1) {
                 text = 'Your move \u2014 you are ' + name;
@@ -253,6 +258,28 @@ var mmochess = new (function () {
             return tiles;
         };
 
+        // Apply a move that came from the network (or a replay). Returns false if it is illegal here.
+        gameState.applyRemoteMove = function (from, to, instant) {
+            var start = gameState.board.getTile(from[0], from[1]);
+            var end = gameState.board.getTile(to[0], to[1]);
+            if (!start || !end || start.playerNum != gameState.players_turn) return false;
+            var legal = _.any(start.getAllowedMoves(), function (m) {
+                return m.yPos == to[0] && m.xPos == to[1];
+            });
+            if (!legal) return false;
+            gameState.unselectAll();
+            gameState.currentSelected = start;
+            gameState.applyingRemote = true;
+            gameState.instant = !!instant;
+            try {
+                (end.oldClick || end.click)();
+            } finally {
+                gameState.applyingRemote = false;
+                gameState.instant = false;
+            }
+            return true;
+        };
+
         gameState.currentSelected = null;
         gameState.unselectAll = function () {
             if (!gameState.currentSelected) {
@@ -280,20 +307,23 @@ var mmochess = new (function () {
                     return move.yPos == self.yPos && move.xPos == self.xPos;
                 });
                 if (isValidMove) {
-                    //moveto this
-                    var path = gameState.board.getPathFromTo(gameState.currentSelected, self, true);
+                    if (gameState.animating) return;
+                    var start = gameState.currentSelected;
+                    if (level.online && !gameState.applyingRemote) {
+                        level.online.sendMove([start.yPos, start.xPos], [self.yPos, self.xPos]);
+                    }
+                    if (gameState.instant) {
+                        gameState.endHandler.turnEnd(start, self);
+                        return;
+                    }
+                    var path = gameState.board.getPathFromTo(start, self, true);
                     if (path) {
-
                         //shorter=faster
                         var animationTime = 200;
-//                        gameon.unmuteSound('moving');
-//                        gameon.playSound('moving');
-
-                        //TODO start ai search ASAP
-                        gameState.board.animateTileAlongPath(gameState.currentSelected, path, animationTime, function () {
-                            gameState.endHandler.turnEnd(gameState.currentSelected, self);
-//                            gameon.muteSound('moving');
-//                            gameon.pauseSound('moving');
+                        gameState.animating = true;
+                        gameState.board.animateTileAlongPath(start, path, animationTime, function () {
+                            gameState.animating = false;
+                            gameState.endHandler.turnEnd(start, self);
                         });
                     }
                 }
@@ -318,7 +348,8 @@ var mmochess = new (function () {
                 if (!self.halfgrown) {
                     self.oldClick = self.click;
                     self.click = function () {
-                        var canClick = (self.playerNum == gameState.players_turn);
+                        var canClick = (self.playerNum == gameState.players_turn) && !gameState.animating &&
+                            !gameState.over && (!level.online || level.online.seat == gameState.players_turn);
                         if (!canClick) {
                             return self.oldClick();
                         }
@@ -576,7 +607,7 @@ var mmochess = new (function () {
                     var rotations = {up: 0, right: 90, down: 180, left: 270};
                     rotateStyle = ' style="transform: rotate(' + rotations[self.direction] + 'deg); transition: transform 0.3s ease"';
                 }
-                return '<button type="button" class="chess-piece chess-piece--player-' + self.playerNum + selectedClass + '"' + rotateStyle + '>' + pieceText +
+                return '<button type="button" class="chess-piece chess-piece--' + self.type + ' chess-piece--player-' + self.playerNum + selectedClass + '"' + rotateStyle + '>' + pieceText +
                     '</button>';
             };
             return self;
@@ -711,7 +742,14 @@ var mmochess = new (function () {
                 var humanWon = winner && gameState.isHuman(winner);
                 var winnerName = winner ? capitalize(self.playerNumToColorName[winner]) : '';
                 var title, body;
-                if (level.num_human_players > 1) {
+                if (level.online && level.online.seat) {
+                    var iWon = winner === level.online.seat;
+                    title = iWon ? 'Victory!' : 'You were conquered';
+                    body = iWon ? 'You took ' + capitalize(self.playerNumToColorName[3 - winner]) + "'s king." :
+                        winnerName + ' took your king. Rematch?';
+                    humanWon = iWon;
+                    level.online.send({t: 'over'});
+                } else if (level.num_human_players > 1) {
                     title = winner ? winnerName + ' wins!' : 'Game over';
                     body = winner ? winnerName + ' conquered every other army.' : 'Every human army has been conquered.';
                 } else if (humanWon) {
@@ -1001,6 +1039,8 @@ var mmochess = new (function () {
             return AISelf;
         };
 
+        gameState.level = level;
+
         gameState.render = function (target) {
             gameState.$target = $(target);
             gameState.$target.html(gameState.$html);
@@ -1016,6 +1056,11 @@ var mmochess = new (function () {
 })();
 
 $(document).on('click', '.mm-again-btn', function () {
+    if (APP.game && APP.game.level && APP.game.level.online) {
+        APP.game.level.online.send({t: 'rematch'});
+        $(this).prop('disabled', true).text('Waiting for opponent\u2026');
+        return;
+    }
     evutils.hideModal();
     if (APP.game) APP.game.destruct();
     Backbone.history.loadUrl(Backbone.history.fragment);

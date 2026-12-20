@@ -40,6 +40,8 @@ app.mount("/transient", StaticFiles(directory="transient"), name="transient")
 app.include_router(gameon_router)
 from blog import router as blog_router
 app.include_router(blog_router)
+from online import router as online_router
+app.include_router(online_router)
 
 def get_template_values(request: Request, **kwargs):
     return {
@@ -113,6 +115,8 @@ async def games_multiplayer(request: Request, noads: bool = True):
 async def games(request: Request):
     return templates.TemplateResponse('templates/index.jinja2', get_template_values(request, noads=True))
 
+@app.get('/online', response_class=HTMLResponse)
+@app.get('/online/{code}', response_class=HTMLResponse)
 @app.get('/classic1v1', response_class=HTMLResponse)
 @app.get('/classic1v1/ai', response_class=HTMLResponse)
 @app.get('/play', response_class=HTMLResponse)

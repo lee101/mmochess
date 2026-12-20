@@ -58,10 +58,10 @@
     {% else %}
     <h1 class="vb-sr">Big Multiplayer Chess</h1>
     {% endif %}
-    <section class="vb-share" aria-label="Invite a friend">
-        <p>Chess is better with friends. Send someone a game link.</p>
-        <button type="button" class="vb-btn" data-share data-share-url="/classic1v1" data-share-text="Play 1v1 chess with me on a giant board at Big Multiplayer Chess (free, no download):">Invite a friend</button>
-        <button type="button" class="vb-btn vb-btn--ghost" data-copy data-share-url="/classic1v1">Copy game link</button>
+    <section class="vb-share" aria-label="Play a friend online">
+        <p>Chess is better with friends. Start a private online game and send them the link.</p>
+        <a class="vb-btn" href="/online">Play a friend online</a>
+        <button type="button" class="vb-btn vb-btn--ghost" data-share data-share-url="/" data-share-text="Free giant-board chess for up to 6 players, no download:">Share this site</button>
         <span class="vb-toast" role="status" aria-live="polite"></span>
     </section>
     <section class="vb-more">
@@ -96,8 +96,14 @@
         navigator.share({title: 'Big Multiplayer Chess', text: el.getAttribute('data-share-text') || '', url: link(el)}).catch(function () {});
     });
     var intro = d.getElementById('vb-intro'), main = d.getElementById('mainbody');
-    if (intro && main && window.MutationObserver) {
-        new MutationObserver(function () { intro.hidden = location.pathname !== '/'; }).observe(main, {childList: true});
+    function sync() {
+        if (intro) intro.hidden = location.pathname !== '/';
+        var sh = d.querySelector('.vb-share');
+        if (sh) sh.style.display = location.pathname.indexOf('/online') === 0 ? 'none' : '';
+    }
+    sync();
+    if (main && window.MutationObserver) {
+        new MutationObserver(sync).observe(main, {childList: true});
     }
 })();
 </script>
