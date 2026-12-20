@@ -41,3 +41,4 @@ gameon.db
 # Desktop build outputs
 dist/
 release/
+.venv/
