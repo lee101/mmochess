@@ -1,4 +1,4 @@
-// Turn/threat HUD, first-visit rules, capture highlights and touch-friendly zoom for mmochess.Game.
+// Turn/threat HUD, first-visit rules, capture highlights, game-over screen, jump-to-king and fit-to-window zoom for mmochess.Game.
 window.BMCTouch = (function () {
     "use strict";
     var RULES_KEY = 'bmcRulesSeen';
@@ -27,7 +27,23 @@ window.BMCTouch = (function () {
         'font:16px/1.45 Helvetica,Arial,sans-serif;text-align:left;box-shadow:0 8px 30px rgba(0,0,0,.4)}' +
         '.bmc-rules h2{margin:0 0 10px;font-size:22px;color:#a0521d}' +
         '.bmc-rules ul{padding-left:20px;margin:0 0 12px}.bmc-rules li{margin:0 0 6px}' +
-        '.bmc-rules button{display:block;width:100%;min-height:48px;border:0;border-radius:24px;background:#3a3f8f;color:#fff;font:700 18px Helvetica,Arial,sans-serif}';
+        '.bmc-rules button{display:block;width:100%;min-height:48px;border:0;border-radius:24px;background:#3a3f8f;color:#fff;font:700 18px Helvetica,Arial,sans-serif}' +
+        '.bmc-king{flex:0 0 auto;min-width:44px;height:44px;padding:0 10px;border-radius:22px;border:1px solid #bbb;background:#fff;font:700 15px/1 Helvetica,Arial,sans-serif;color:#333;white-space:nowrap}' +
+        '.bmc-king span{font-size:22px;vertical-align:-3px}.bmc-king:disabled{opacity:.4}' +
+        '.bmc-again{flex:0 0 auto;min-height:44px;padding:0 14px;border:0;border-radius:22px;background:#3a3f8f;color:#fff;font:700 15px Helvetica,Arial,sans-serif}' +
+        '.bmc-hud:not(.bmc-hud--over) .bmc-again{display:none}' +
+        '.bmc-hud--over{background:#e8ecff;border-bottom-color:#3a3f8f}' +
+        '.gameon-board td.bmc-king-flash{box-shadow:inset 0 0 0 5px #ffd400;animation:bmcPulse .4s ease-in-out 4 alternate}' +
+        '@media (max-width:480px){.bmc-king b{display:none}.bmc-hud{gap:6px;padding:6px 8px}}' +
+        '.bmc-over{background:#fff;color:#222;max-width:440px;width:100%;border-radius:16px;padding:22px 20px 16px;text-align:center;' +
+        'font:16px/1.45 Helvetica,Arial,sans-serif;box-shadow:0 10px 34px rgba(0,0,0,.45)}' +
+        '.bmc-over h2{margin:0 0 6px;font-size:30px}.bmc-over--win h2{color:#1f7a1f}.bmc-over--lose h2{color:#b71c1c}' +
+        '.bmc-over p{margin:0 0 12px}.bmc-over dl{display:flex;justify-content:center;gap:18px;margin:0 0 16px}' +
+        '.bmc-over dt{font-size:13px;color:#666}.bmc-over dd{margin:0;font-size:22px;font-weight:700}' +
+        '.bmc-over button,.bmc-over a{display:block;width:100%;min-height:48px;margin:0 0 8px;border-radius:24px;font:700 18px/48px Helvetica,Arial,sans-serif;text-decoration:none;box-sizing:border-box}' +
+        '.bmc-over .bmc-over-again{border:0;background:#3a3f8f;color:#fff}' +
+        '.bmc-over .bmc-over-view{border:1px solid #bbb;background:#fff;color:#333}' +
+        '.bmc-over a{color:#3a3f8f;font-weight:600;font-size:16px;line-height:40px;min-height:40px}';
 
     function injectCss() {
         if (document.getElementById('bmc-touch-css')) return;
@@ -110,10 +126,78 @@ window.BMCTouch = (function () {
         return {king: king, attackers: attackers};
     }
 
+    function restartGame() {
+        var r = window.APP && APP.router;
+        var name = r && r.routes && r.routes[location.pathname.replace(/^\/+|\/+$/g, '')];
+        if (name && typeof r[name] === 'function') r[name]();
+        else location.reload();
+    }
+
+    function esc(t) {
+        var d = document.createElement('div');
+        d.textContent = t;
+        return d.innerHTML;
+    }
+
     function enhance(game, level) {
         var board = game.board;
         var W = level.width;
         var hud = null, marked = [], frame = 0;
+        var stats = {moves: 0, captures: 0, armies: 0, start: Date.now(), takenBy: {}};
+        var over = null;
+
+        function alive() {
+            var a = {}, n = 0, tiles = board.tiles || [];
+            for (var i = 0; i < tiles.length; i++) {
+                var p = tiles[i].playerNum;
+                if (p && !a[p]) { a[p] = true; n++; }
+            }
+            return {set: a, n: n};
+        }
+
+        function outcome() {
+            var a = alive(), humans = level.num_human_players, humanAlive = [], h;
+            for (h = 1; h <= humans; h++) if (a.set[h]) humanAlive.push(h);
+            if (!humanAlive.length) return {win: false, winner: null, a: a};
+            if (a.n === 1) return {win: true, winner: humanAlive[0], a: a};
+            return null;
+        }
+
+        function fmtTime(ms) {
+            var s = Math.round(ms / 1000), m = Math.floor(s / 60);
+            return m + ':' + ('0' + (s % 60)).slice(-2);
+        }
+
+        function showOver(res) {
+            over = res;
+            game.bmcOver = res;
+            if (window.evutils && evutils.hideModal) { try { evutils.hideModal(); } catch (e) {} }
+            var hot = level.num_human_players > 1;
+            var title, msg;
+            if (res.win) {
+                title = hot ? colorName(res.winner) + ' wins!' : 'Victory!';
+                msg = (hot ? colorName(res.winner) : 'You') + ' conquered every enemy army.';
+            } else {
+                title = 'Defeated';
+                var by = stats.takenBy[1];
+                msg = hot ? 'Every human army was conquered.' :
+                    (by ? colorName(by) + ' captured your king and took your army.' : 'Your army was conquered.');
+            }
+            var back = document.createElement('div');
+            back.className = 'bmc-rules-back bmc-over-back';
+            back.innerHTML = '<div class="bmc-over ' + (res.win ? 'bmc-over--win' : 'bmc-over--lose') + '" role="dialog" aria-modal="true" aria-labelledby="bmc-over-title">' +
+                '<h2 id="bmc-over-title">' + esc(title) + '</h2><p>' + esc(msg) + '</p>' +
+                '<dl><div><dt>Your moves</dt><dd>' + stats.moves + '</dd></div><div><dt>Captures</dt><dd>' + stats.captures + '</dd></div>' +
+                '<div><dt>Armies taken</dt><dd>' + stats.armies + '</dd></div><div><dt>Time</dt><dd>' + fmtTime(Date.now() - stats.start) + '</dd></div></dl>' +
+                '<button type="button" class="bmc-over-again">Play again</button>' +
+                '<button type="button" class="bmc-over-view">View board</button>' +
+                '<a href="/" class="bmc-over-menu">Main menu</a></div>';
+            back.querySelector('.bmc-over-again').addEventListener('click', function () { back.remove(); restartGame(); });
+            back.querySelector('.bmc-over-view').addEventListener('click', function () { back.remove(); });
+            document.body.appendChild(back);
+            back.querySelector('.bmc-over-again').focus();
+            schedule();
+        }
 
         var origHighlight = board.highlightMoves;
         board.highlightMoves = function (moves) {
@@ -162,7 +246,14 @@ window.BMCTouch = (function () {
                 main = colorName(turn) + ' is moving…';
                 sub = 'Computer turn';
             }
-            var danger = th && th.king && th.attackers.length > 0;
+            var danger = !over && th && th.king && th.attackers.length > 0;
+            if (over) {
+                main = over.win ? (level.num_human_players > 1 ? colorName(over.winner) + ' wins!' : 'Victory! Every army is yours') : 'Game over: defeated';
+                sub = '';
+            }
+            hud.classList.toggle('bmc-hud--over', !!over);
+            var kb = hud.querySelector('.bmc-king');
+            if (kb) kb.disabled = !(th && th.king);
             if (danger) {
                 main = who + ' king is under attack!';
                 sub = th.attackers.length + ' attacker' + (th.attackers.length > 1 ? 's' : '') + ' (red outline). Move the king or block.';
@@ -174,7 +265,7 @@ window.BMCTouch = (function () {
             var s = document.createElement('small');
             s.textContent = sub;
             text.appendChild(s);
-            hud.classList.toggle('bmc-hud--mine', humanTurn && !danger);
+            hud.classList.toggle('bmc-hud--mine', humanTurn && !danger && !over);
             hud.classList.toggle('bmc-hud--threat', !!danger);
             hud.setAttribute('data-turn', turn);
             hud.setAttribute('data-threat', danger ? th.attackers.length : 0);
@@ -186,11 +277,88 @@ window.BMCTouch = (function () {
 
         var eh = game.endHandler;
         var origNext = eh.nextTurn;
-        eh.nextTurn = function () {
+        var origTurnEnd = eh.turnEnd;
+        eh.turnEnd = function (startTile, endTile) {
+            var sp = startTile && startTile.playerNum, ep = endTile && endTile.playerNum;
+            if (sp && sp <= level.num_human_players) {
+                stats.moves++;
+                if (ep && ep != sp) stats.captures++;
+                if (endTile.type === 'king' && ep != sp) stats.armies++;
+            }
+            if (endTile && endTile.type === 'king' && ep && ep != sp) stats.takenBy[ep] = sp;
+            return origTurnEnd.apply(eh, arguments);
+        };
+        eh.nextTurn = function (skipped) {
+            if (over || game.destroyed) return;
+            var res = outcome();
+            if (res) { showOver(res); return; }
             var r = origNext.apply(eh, arguments);
+            var guard = 0, a = alive().set;
+            while (!game.destroyed && game.players_turn <= level.num_human_players && !a[game.players_turn] && guard++ < level.num_players) {
+                r = origNext.call(eh, 0);
+            }
             schedule();
             return r;
         };
+
+        function zoomTo(z, tile, cellPx) {
+            if (!z || !z.natural || !z.natural.w) return false;
+            var natCell = z.natural.w / W;
+            z.refreshMetrics();
+            var s = Math.max(z.s, Math.min(3, cellPx / natCell));
+            z.s = s;
+            z.x = z.vw / 2 - (tile.xPos + 0.5) * natCell * s;
+            z.y = z.vh / 2 - (tile.yPos + 0.5) * natCell * s;
+            z.clamp();
+            z.schedule();
+            return true;
+        }
+
+        function jumpToKing() {
+            var turn = game.players_turn;
+            var th = threats(game, turn <= level.num_human_players ? turn : 1);
+            if (!th || !th.king) return;
+            var z = window.BoardZoom && BoardZoom.current();
+            if (!zoomTo(z, th.king, FOCUS_CELL_PX)) {
+                var c = board._cells && board._cells[th.king.yPos * W + th.king.xPos];
+                if (c) c.scrollIntoView({block: 'center', inline: 'center'});
+            }
+            var td = board._cells && board._cells[th.king.yPos * W + th.king.xPos];
+            if (td) {
+                td.classList.remove('bmc-king-flash');
+                void td.offsetWidth;
+                td.classList.add('bmc-king-flash');
+                setTimeout(function () { td.classList.remove('bmc-king-flash'); }, 1800);
+            }
+        }
+
+        function fitHeight(z) {
+            var proto = Object.getPrototypeOf(z);
+            z.reset = function () {
+                proto.reset.call(z);
+                var n = z.natural;
+                if (!n || !n.w || !n.h) return;
+                var top = z.view.getBoundingClientRect().top + (window.pageYOffset || 0);
+                var fh = (window.innerHeight - top - 6) / n.h;
+                if (fh >= z.fit || fh * n.w / W < 14) { z.view.style.width = ''; return; }
+                z.fit = fh;
+                z.view.style.height = Math.floor(n.h * fh) + 'px';
+                z.view.style.width = Math.floor(n.w * fh) + 'px';
+                z.refreshMetrics();
+                z.s = fh; z.x = 0; z.y = 0;
+                z.clamp();
+                z.schedule();
+            };
+            if (z.natural && z.natural.w) z.reset();
+            var lastTop = null, frames = 0;
+            (function watchTop() {
+                if (game.destroyed || z.destroyed || frames++ > 120) return;
+                var top = Math.round(z.view.getBoundingClientRect().top + (window.pageYOffset || 0));
+                if (lastTop !== null && top !== lastTop && z.natural && z.natural.w && z.s <= z.fit + 0.001) z.reset();
+                lastTop = top;
+                requestAnimationFrame(watchTop);
+            })();
+        }
 
         function focusOwnArmy(z) {
             var th = threats(game, 1);
@@ -230,14 +398,19 @@ window.BMCTouch = (function () {
                 hud.setAttribute('role', 'status');
                 hud.setAttribute('aria-live', 'polite');
                 hud.innerHTML = '<span class="bmc-chip"></span><span class="bmc-turn"></span>' +
+                    '<button type="button" class="bmc-again">Play again</button>' +
+                    '<button type="button" class="bmc-king" aria-label="Jump to my king" title="Jump to my king"><span>&#9812;</span> <b>My king</b></button>' +
                     '<button type="button" class="bmc-help" aria-label="How to play">?</button>';
                 root.insertBefore(hud, root.firstChild);
                 hud.querySelector('.bmc-help').addEventListener('click', function () { showRules(level); });
+                hud.querySelector('.bmc-king').addEventListener('click', jumpToKing);
+                hud.querySelector('.bmc-again').addEventListener('click', restartGame);
                 update();
             }
             var z = window.BoardZoom && BoardZoom.current();
             if (z && !z.bmcTouch) {
                 z.bmcTouch = true;
+                fitHeight(z);
                 attachTapZoom(z);
                 if (isTouch()) {
                     var tries = 0;
@@ -254,6 +427,8 @@ window.BMCTouch = (function () {
 
         game.bmcUpdateHud = update;
         game.bmcThreats = threats;
+        game.bmcJumpToKing = jumpToKing;
+        game.bmcCheckOver = function () { var r = outcome(); if (r && !over) showOver(r); return r; };
         return game;
     }
 

@@ -146,3 +146,78 @@ test('desktop 1440x900: move, AI turns, threat warning and capture squares', asy
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('desktop 1440x900: whole board fits window height, jump to king, victory screen and restart', async () => {
+  const { ctx, page, errors } = await open({ width: 1440, height: 900 }, false, true);
+  const fit = await page.evaluate(() => {
+    const v = document.querySelector('.bz-view').getBoundingClientRect();
+    return { bottom: v.bottom, cell: document.querySelector('td[data-idx]').getBoundingClientRect().width, scrollY: scrollY };
+  });
+  assert.ok(fit.bottom <= 900, `board bottom ${fit.bottom} within 900px`);
+  assert.ok(fit.cell >= 14, `cell ${fit.cell}px >= 14`);
+  await shot(page, 'desktop-fit');
+  await page.click('.bmc-king');
+  await page.waitForTimeout(250);
+  const jump = await page.evaluate(() => {
+    const k = APP.game.board.tiles.find(t => t.playerNum == 1 && t.type === 'king');
+    const td = APP.game.board._cells[k.yPos * 24 + k.xPos];
+    const r = td.getBoundingClientRect(), v = document.querySelector('.bz-view').getBoundingClientRect();
+    return { w: r.width, inside: r.left >= v.left && r.right <= v.right && r.top >= v.top && r.bottom <= v.bottom, flash: td.classList.contains('bmc-king-flash') };
+  });
+  assert.ok(jump.w >= 40, `zoomed to king (${jump.w}px)`);
+  assert.ok(jump.inside, 'king fully inside the board view');
+  assert.ok(jump.flash, 'king cell flashes');
+  await page.click('.bz-btn[data-bz=fit]');
+  const pos = await page.evaluate(() => {
+    const g = APP.game, b = g.board;
+    const king = b.tiles.find(t => t.playerNum == 1 && t.type === 'king');
+    const enemy = b.tiles.find(t => t.playerNum == 2 && t.type === 'king');
+    for (let y = 0; y < 36; y++) for (let x = 0; x < 24; x++) {
+      const t = b.getTile(y, x);
+      if (t.playerNum && t.playerNum != 1 && t !== enemy) b.setTile(y, x, new g.EmptyTile());
+    }
+    b.setTile(enemy.yPos, enemy.xPos, new g.EmptyTile());
+    b.setTile(king.yPos, king.xPos + 1, enemy);
+    b.render();
+    return { k: king.yPos * 24 + king.xPos, e: king.yPos * 24 + king.xPos + 1 };
+  });
+  await page.click(`td[data-idx="${pos.k}"]`);
+  await page.click(`td[data-idx="${pos.e}"]`);
+  await page.waitForSelector('.bmc-over', { timeout: 5000 });
+  const over = await page.evaluate(() => ({ title: document.querySelector('#bmc-over-title').textContent, txt: document.querySelector('.bmc-over').textContent, hud: document.querySelector('.bmc-turn').textContent }));
+  assert.equal(over.title, 'Victory!');
+  assert.match(over.txt, /Armies taken1/);
+  await page.waitForTimeout(300);
+  await shot(page, 'desktop-victory');
+  await page.click('.bmc-over-view');
+  assert.match(await page.textContent('.bmc-turn'), /Victory/);
+  assert.ok(await page.isVisible('.bmc-again'), 'HUD offers Play again after closing overlay');
+  await page.click('.bmc-again');
+  await page.waitForFunction(() => APP.game && !APP.game.bmcOver && APP.game.board.tiles.some(t => t.playerNum == 3));
+  assert.match(await page.textContent('.bmc-turn'), /Your turn/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('mobile 390x844: conquered player gets defeat screen instead of a stuck turn', async () => {
+  const { ctx, page, errors } = await open({ width: 390, height: 844 }, true, true);
+  const kingBtn = await page.evaluate(() => document.querySelector('.bmc-king').getBoundingClientRect().height);
+  assert.ok(kingBtn >= 44, 'king button is a 44px tap target');
+  await page.evaluate(() => {
+    const g = APP.game, b = g.board;
+    for (let y = 0; y < 36; y++) for (let x = 0; x < 24; x++) if (b.getTile(y, x).playerNum == 1) b.setTile(y, x, new g.EmptyTile());
+    b.render();
+    g.endHandler.nextTurn(0);
+  });
+  await page.waitForSelector('.bmc-over--lose', { timeout: 5000 });
+  assert.equal(await page.textContent('#bmc-over-title'), 'Defeated');
+  const turn = await page.evaluate(() => APP.game.players_turn);
+  await page.waitForTimeout(800);
+  assert.equal(await page.evaluate(() => APP.game.players_turn), turn, 'AI stops after game over');
+  await shot(page, 'mobile-defeat');
+  await page.tap('.bmc-over-again');
+  await page.waitForFunction(() => APP.game && !APP.game.bmcOver && APP.game.board.tiles.some(t => t.playerNum == 1 && t.type === 'king'));
+  assert.equal(await page.$('.bmc-over'), null);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
