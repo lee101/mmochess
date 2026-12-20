@@ -1,0 +1,25 @@
+/* Turn / status bar shown above the board */
+.mm-hud{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;
+  max-width:960px;margin:0 auto;padding:8px 10px;background:#22252b;color:#fff;
+  font:600 16px/1.25 Helvetica,Arial,sans-serif;position:sticky;top:0;z-index:20}
+.mm-hud__turn{display:flex;align-items:center;gap:8px;min-width:0}
+.mm-hud__text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mm-hud__swatch{flex:none;width:18px;height:18px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #000}
+.mm-hud--ai .mm-hud__swatch{animation:mm-pulse 1s ease-in-out infinite}
+@keyframes mm-pulse{50%{transform:scale(.7);opacity:.6}}
+.mm-hud__players{display:flex;flex-wrap:wrap;gap:4px}
+.mm-hud__chip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:12px;
+  background:#3a3f48;font-size:13px;border:2px solid transparent}
+.mm-hud__chip i{display:inline-block;width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 1px #fff}
+.mm-hud__chip--turn{border-color:#ffd54a}
+.mm-hud__chip--out{opacity:.35;text-decoration:line-through}
+@media (max-width:420px){.mm-hud{font-size:14px;padding:6px 8px}.mm-hud__chip{font-size:12px;padding:1px 5px}}
+/* game over modal */
+.mm-gameover{text-align:center;padding:8px 0 16px}
+.mm-gameover h2{margin-top:0;font-weight:700}
+.mm-gameover p{font-size:18px;margin-bottom:18px}
+.mm-gameover .btn{min-height:48px;margin:4px}
+/* the AI-turn spinner overlay should not grey out the board: the HUD already says who is thinking */
+.blockOverlay{background-color:transparent!important;opacity:0!important}
+/* landing buttons: keep long labels inside */
+.ws-main-btn{white-space:normal}

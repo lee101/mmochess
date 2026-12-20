@@ -24,8 +24,52 @@ var mmochess = new (function () {
         6: 'aqua'
     };
 
+    self.playerColors = {1: '#e6e6e6', 2: '#111', 3: '#391ee2', 4: '#e6393f', 5: '#2ee527', 6: '#39e4d9'};
+
     self.Game = function (level) {
         var gameState = {};
+
+        function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+        gameState.isHuman = function (playerNum) {
+            return playerNum <= level.num_human_players;
+        };
+
+        // Turn/status bar above the board: whose move it is + every army's piece count.
+        gameState.updateHud = function () {
+            if (!gameState.$html || !gameState.board) return;
+            var counts = {}, kings = {};
+            for (var i = 0; i < gameState.board.tiles.length; i++) {
+                var t = gameState.board.tiles[i];
+                if (t.playerNum) {
+                    counts[t.playerNum] = (counts[t.playerNum] || 0) + 1;
+                    if (t.type === 'king') kings[t.playerNum] = true;
+                }
+            }
+            var turn = gameState.players_turn;
+            var name = capitalize(self.playerNumToColorName[turn]);
+            var text;
+            if (!gameState.isHuman(turn)) {
+                text = name + ' (computer) is thinking\u2026';
+            } else if (level.num_human_players === 1) {
+                text = 'Your move \u2014 you are ' + name;
+            } else {
+                text = name + ' to move';
+            }
+            var $hud = gameState.$html.find('.mm-hud');
+            $hud.toggleClass('mm-hud--ai', !gameState.isHuman(turn));
+            $hud.find('.mm-hud__swatch').css('background-color', self.playerColors[turn]);
+            $hud.find('.mm-hud__text').text(text);
+            var chips = '';
+            for (var p = 1; p <= level.num_players; p++) {
+                var alive = !!counts[p] && !!kings[p];
+                chips += '<span class="mm-hud__chip' + (p === turn ? ' mm-hud__chip--turn' : '') +
+                    (alive ? '' : ' mm-hud__chip--out') + '" title="' + capitalize(self.playerNumToColorName[p]) +
+                    (gameState.isHuman(p) ? '' : ' (computer)') + '">' +
+                    '<i style="background:' + self.playerColors[p] + '"></i>' + (counts[p] || 0) + '</span>';
+            }
+            $hud.find('.mm-hud__players').html(chips);
+        };
 
         function construct() {
             thGame('game_started', level);
@@ -44,6 +88,8 @@ var mmochess = new (function () {
             var $html = $(evutils.render('game.jinja2'));
             gameState.board.render($html.find('.gameon-board'));
             gameState.destruct = function () {
+                gameState.over = true;
+                gameon.unblockUI();
                 gameon.cleanBoards();
 //                gameon.pauseSound("theme");
             };
@@ -56,6 +102,7 @@ var mmochess = new (function () {
             gameState.endHandler = new gameState.EndHandler();
             gameState.endHandler.render($html.find('.mm-end-condition'));
             gameState.$html = $html;
+            gameState.updateHud();
 
 
             if (typeof GAMESAPI === 'object') {
@@ -165,7 +212,7 @@ var mmochess = new (function () {
 
         // Classic chess layout for 1v1 mode (standard chess + corner pawns on bigger board)
         function initClassicPlayer(tiles, row, playerNum, direction) {
-            var pawnRow = (direction === 'up') ? row + 1 : row - 1;
+            var pawnRow = (direction === 'up') ? row - 1 : row + 1; // pawns stand in front of the back rank
             var cornerPawnRow = row;
             var startX = 4; // Center the 8-piece lineup on a 16-wide board
 
@@ -199,10 +246,10 @@ var mmochess = new (function () {
             for (var i = 0; i < level.width * level.height; i++) {
                 tiles.push(new EmptyTile());
             }
-            // Player 1 (white) at bottom - row 12, facing up
-            initClassicPlayer(tiles, 12, 1, 'up');
-            // Player 2 (black) at top - row 1, facing down
-            initClassicPlayer(tiles, 1, 2, 'down');
+            // Player 1 (white) back rank on the bottom edge, facing up
+            initClassicPlayer(tiles, level.height - 1, 1, 'up');
+            // Player 2 (black) back rank on the top edge, facing down
+            initClassicPlayer(tiles, 0, 2, 'down');
             return tiles;
         };
 
@@ -591,29 +638,17 @@ var mmochess = new (function () {
                     evutils.setModal('<h2>' + message + '</h2>');
                     evutils.showAds();
 
-                    var alive = {}, numAlive = 0;
                     for (var i = 0; i < gameState.board.tiles.length; i++) {
                         var tile = gameState.board.tiles[i];
                         if (tile.playerNum == endPlayerNum) {
                             tile.playerNum = startPlayerNum;
                         }
-                        if (tile.playerNum && !alive[tile.playerNum]) {
-                            alive[tile.playerNum] = true;
-                            numAlive++;
-                        }
-                    }
-                    var humanAlive = false;
-                    for (var h = 1; h <= level.num_human_players; h++) {
-                        if (alive[h]) humanAlive = true;
-                    }
-                    if ((numAlive == 1 || !humanAlive) && !gameState.thDone) {
-                        gameState.thDone = true;
-                        thGame('game_completed', level, {winner: conqueror, won: numAlive == 1 && startPlayerNum <= level.num_human_players});
                     }
                 }
                 //figure out if endtile should be removed(ifpiece is taken)
                 gameState.board.setTile(endTile.yPos, endTile.xPos, new EmptyTile());
                 startTile.timesMoved++;
+                gameState.moveCount = (gameState.moveCount || 0) + 1;
 
                 gameState.board.swapTiles(startTile, endTile);
 
@@ -622,23 +657,79 @@ var mmochess = new (function () {
                 gameState.board.render();
             };
 
-            endSelf.nextTurn = function () {
-                gameState.players_turn = gameState.players_turn++ % level.num_players + 1;
-
-                //TODO you loose get captured logic
-                //is first computer player
-                if (level.num_human_players == gameState.players_turn - 1) {
-                    gameon.blockUI('<i class="fa fa-spinner fa-spin"></i>');
-                    //$('.blockOverlay').html('<i class="fa fa-spinner fa-spin"></i>')
+            endSelf.piecesByPlayer = function () {
+                var counts = {};
+                for (var i = 0; i < gameState.board.tiles.length; i++) {
+                    var t = gameState.board.tiles[i];
+                    if (t.playerNum) counts[t.playerNum] = (counts[t.playerNum] || 0) + 1;
                 }
-                if (level.num_human_players < gameState.players_turn) {
-                    gameState.aiHandler.makeAiMove();
+                return counts;
+            };
+
+            endSelf.nextTurn = function () {
+                if (gameState.over) return;
+                var counts = endSelf.piecesByPlayer();
+                var alive = [], humanAlive = false;
+                for (var p = 1; p <= level.num_players; p++) {
+                    if (counts[p]) {
+                        alive.push(p);
+                        if (gameState.isHuman(p)) humanAlive = true;
+                    }
+                }
+                if (alive.length <= 1 || !humanAlive) {
+                    endSelf.finish(alive);
+                    return;
+                }
+                // advance to the next army that still has pieces
+                for (var k = 0; k < level.num_players; k++) {
+                    gameState.players_turn = gameState.players_turn % level.num_players + 1;
+                    if (counts[gameState.players_turn]) break;
+                }
+                gameState.updateHud();
+                if (!gameState.isHuman(gameState.players_turn)) {
+                    if (!gameState.uiBlocked) {
+                        gameState.uiBlocked = true;
+                        gameon.blockUI('<i class="fa fa-spinner fa-spin"></i>');
+                    }
+                    // let the HUD paint before the (synchronous) AI search starts
+                    setTimeout(function () {
+                        if (!gameState.over) gameState.aiHandler.makeAiMove();
+                    }, 30);
                 }
                 else {
+                    gameState.uiBlocked = false;
                     gameon.unblockUI();
                 }
             };
 
+            // Game over: one army left, or every human army has been conquered.
+            endSelf.finish = function (alive) {
+                gameState.over = true;
+                gameState.uiBlocked = false;
+                gameon.unblockUI();
+                var winner = alive.length === 1 ? alive[0] : null;
+                var humanWon = winner && gameState.isHuman(winner);
+                var winnerName = winner ? capitalize(self.playerNumToColorName[winner]) : '';
+                var title, body;
+                if (level.num_human_players > 1) {
+                    title = winner ? winnerName + ' wins!' : 'Game over';
+                    body = winner ? winnerName + ' conquered every other army.' : 'Every human army has been conquered.';
+                } else if (humanWon) {
+                    title = 'Victory!';
+                    body = 'You conquered every army on the board in ' + (gameState.moveCount || 0) + ' moves.';
+                } else {
+                    title = 'You were conquered';
+                    body = (winner ? winnerName + ' took the board.' : 'The computer armies took your king.') + ' Try again?';
+                }
+                if (!gameState.thDone) {
+                    gameState.thDone = true;
+                    thGame('game_completed', level, {winner: winner ? self.playerNumToColorName[winner] : null, won: !!humanWon, moves: gameState.moveCount || 0});
+                }
+                gameState.$html.find('.mm-hud__text').text(title);
+                evutils.setModal('<div class="mm-gameover"><h2>' + title + '</h2><p>' + body + '</p>' +
+                    '<button type="button" class="btn btn-success btn-lg mm-again-btn">Play again</button> ' +
+                    '<a class="btn btn-default btn-lg" href="/" data-dismiss="modal">Main menu</a></div>');
+            };
 
             endSelf.gameOver = function () {
 
@@ -923,3 +1014,9 @@ var mmochess = new (function () {
     };
     return self;
 })();
+
+$(document).on('click', '.mm-again-btn', function () {
+    evutils.hideModal();
+    if (APP.game) APP.game.destruct();
+    Backbone.history.loadUrl(Backbone.history.fragment);
+});

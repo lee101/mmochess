@@ -3,6 +3,7 @@
 window.BoardZoom = (function () {
     "use strict";
     var MAX_SCALE = 3;
+    var MIN_CELL = 26;
     var current = null;
     var css = '.bz-view{position:relative;overflow:hidden;touch-action:none;max-width:100%;margin:0 auto}' +
         '.bz-board{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}' +
@@ -108,7 +109,18 @@ window.BoardZoom = (function () {
     Zoom.prototype.reset = function () {
         var n = this.naturalSize();
         var avail = this.view.parentNode.clientWidth || window.innerWidth;
-        this.fit = n.w ? Math.min(1, avail / n.w) : 1;
+        var fit = n.w ? Math.min(1, avail / n.w) : 1;
+        // Also fit the viewport height (below the board's top) so the whole board is visible,
+        // but never shrink cells under MIN_CELL px: past that, scrolling beats unreadable pieces.
+        var cells = this.board.querySelectorAll('tr');
+        var rows = cells.length || 1;
+        var top = this.view.getBoundingClientRect().top + (window.pageYOffset || 0);
+        var availH = window.innerHeight - Math.min(top, window.innerHeight * 0.3) - 8;
+        if (n.h && availH > 0) {
+            var floor = Math.min(fit, MIN_CELL * rows / n.h);
+            fit = Math.min(fit, Math.max(floor, availH / n.h));
+        }
+        this.fit = fit;
         this.natural = n;
         this.view.style.height = Math.ceil(n.h * this.fit) + 'px';
         this.s = this.fit; this.x = 0; this.y = 0;

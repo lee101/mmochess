@@ -113,6 +113,8 @@ async def games_multiplayer(request: Request, noads: bool = True):
 async def games(request: Request):
     return templates.TemplateResponse('templates/index.jinja2', get_template_values(request, noads=True))
 
+@app.get('/classic1v1', response_class=HTMLResponse)
+@app.get('/classic1v1/ai', response_class=HTMLResponse)
 @app.get('/play', response_class=HTMLResponse)
 async def play(request: Request, noads: bool = True):
     return templates.TemplateResponse('templates/campaign.jinja2', get_template_values(request, noads=noads))
